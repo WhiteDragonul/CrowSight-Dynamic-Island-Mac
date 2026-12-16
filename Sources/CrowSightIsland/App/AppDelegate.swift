@@ -11,7 +11,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let model = IslandModel()
         islandController = IslandWindowController(model: model)
         islandController?.show()
+        enableOpenAtLoginOnFirstLaunch()
         setupStatusItem()
+    }
+
+    /// Turns on Open at Login the first time the app runs, so the island is back after a restart
+    /// or shutdown. The user can still turn it off from the menu bar item.
+    private func enableOpenAtLoginOnFirstLaunch() {
+        let key = "didSetUpOpenAtLogin"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        do {
+            if SMAppService.mainApp.status != .enabled {
+                try SMAppService.mainApp.register()
+            }
+            UserDefaults.standard.set(true, forKey: key)
+        } catch {
+            NSLog("CrowSight Island: could not enable Open at Login: \(error.localizedDescription)")
+        }
     }
 
     // MARK: - Menu bar item
@@ -37,6 +53,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         haptics.target = self
         menu.addItem(haptics)
 
+        let bluetooth = NSMenuItem(title: "Bluetooth Devices", action: #selector(toggleBluetooth), keyEquivalent: "")
+        bluetooth.state = settings.showBluetooth ? .on : .off
+        bluetooth.target = self
+        menu.addItem(bluetooth)
+
+        let calendar = NSMenuItem(title: "Calendar Events", action: #selector(toggleCalendar), keyEquivalent: "")
+        calendar.state = settings.showCalendar ? .on : .off
+        calendar.target = self
+        menu.addItem(calendar)
+
         let login = NSMenuItem(title: "Open at Login", action: #selector(toggleLogin), keyEquivalent: "")
         login.state = SMAppService.mainApp.status == .enabled ? .on : .off
         login.target = self
@@ -61,6 +87,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     @objc private func toggleHaptics() {
         settings.hapticsEnabled.toggle()
+        rebuildMenu()
+    }
+
+    @objc private func toggleBluetooth() {
+        settings.showBluetooth.toggle()
+        rebuildMenu()
+    }
+
+    @objc private func toggleCalendar() {
+        settings.showCalendar.toggle()
         rebuildMenu()
     }
 

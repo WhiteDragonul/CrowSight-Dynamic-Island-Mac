@@ -5,6 +5,7 @@ struct IslandRootView: View {
     @ObservedObject var media: MediaController
     @ObservedObject var battery: BatteryMonitor
     @Namespace private var namespace
+    @State private var dropTargeted = false
 
     var body: some View {
         let size = model.islandSize
@@ -23,6 +24,12 @@ struct IslandRootView: View {
         .onTapGesture {
             if !model.isExpanded { model.expand() }
         }
+        .onDrop(of: ["public.file-url"], isTargeted: $dropTargeted) { providers in
+            model.shelf.accept(providers)
+        }
+        .onChange(of: dropTargeted) { _, targeted in
+            if targeted { model.dragEntered() }
+        }
         .frame(
             width: IslandWindowController.canvasSize.width,
             height: IslandWindowController.canvasSize.height,
@@ -39,11 +46,17 @@ struct IslandRootView: View {
         case .media:
             CompactMediaView(media: media, notch: model.geometry, namespace: namespace)
                 .transition(.islandContent)
+        case .timer:
+            CompactTimerView(timer: model.timer, notch: model.geometry)
+                .transition(.islandContent)
         case .transient(let activity):
             CompactTransientView(activity: activity, notch: model.geometry)
                 .transition(.islandContent)
         case .expanded:
-            ExpandedView(model: model, media: media, battery: battery, namespace: namespace)
+            ExpandedView(
+                model: model, media: media, battery: battery,
+                timer: model.timer, shelf: model.shelf, namespace: namespace
+            )
                 .transition(.islandContent)
         }
     }

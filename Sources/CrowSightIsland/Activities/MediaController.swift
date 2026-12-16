@@ -40,7 +40,14 @@ final class MediaController: ObservableObject {
     private var hideTask: Task<Void, Never>?
     private var artworkKey = ""
 
+    /// System-wide Now Playing; when it works, it replaces the Music/Spotify-only path.
+    private let adapter = NowPlayingAdapter()
+    private var usesAdapter = false
+    private var sourceBundleID: String?
+    private var lastArtworkData = ""
+
     init() {
+        startAdapter()
         let center = DistributedNotificationCenter.default()
         center.addObserver(forName: .init("com.spotify.client.PlaybackStateChanged"), object: nil, queue: .main) { [weak self] note in
             let info = note.userInfo ?? [:]
@@ -66,23 +73,36 @@ final class MediaController: ObservableObject {
     // MARK: - Controls
 
     func togglePlayPause() {
-        guard let player else { return }
         // Optimistic update so the button reacts instantly.
+        if usesAdapter {
+            setPlaying(!isPlaying, position: livePosition())
+            adapter?.send(.togglePlayPause)
+            return
+        }
+        guard let player else { return }
         setPlaying(!isPlaying, position: livePosition())
         run("tell application \"\(player.rawValue)\" to playpause", for: player)
     }
 
     func next() {
+        if usesAdapter { adapter?.send(.nextTrack); return }
         guard let player else { return }
         run("tell application \"\(player.rawValue)\" to next track", for: player)
     }
 
     func previous() {
+        if usesAdapter { adapter?.send(.previousTrack); return }
         guard let player else { return }
         run("tell application \"\(player.rawValue)\" to previous track", for: player)
     }
 
     func seek(to seconds: Double) {
+        if usesAdapter {
+            position = seconds
+            positionDate = Date()
+            adapter?.seek(to: seconds)
+            return
+        }
         guard let player else { return }
         position = seconds
         positionDate = Date()
@@ -90,14 +110,15 @@ final class MediaController: ObservableObject {
     }
 
     func openPlayer() {
-        guard let player,
-              let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: player.bundleID) else { return }
+        guard let bundleID = sourceBundleID ?? player?.bundleID,
+              let url = NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) else { return }
         NSWorkspace.shared.openApplication(at: url, configuration: .init())
     }
 
     // MARK: - Notifications
 
     private func handle(info: [AnyHashable: Any], from source: Player) {
+        guard !usesAdapter else { return }
         let state = info["Player State"] as? String ?? ""
         if state == "Stopped" {
             if player == source { clear() }
@@ -123,9 +144,9 @@ final class MediaController: ObservableObject {
         if pos == nil { refreshPosition(source) }
     }
 
-    private func setPlaying(_ playing: Bool, position newPosition: Double) {
+    private func setPlaying(_ playing: Bool, position newPosition: Double, at date: Date = Date()) {
         position = newPosition
-        positionDate = Date()
+        positionDate = date
         if isPlaying != playing {
             withAnimation(.islandContent) { isPlaying = playing }
         }
@@ -154,6 +175,51 @@ final class MediaController: ObservableObject {
         artworkKey = ""
         accent = .white
         player = nil
+        sourceBundleID = nil
+        lastArtworkData = ""
+    }
+
+    // MARK: - System-wide Now Playing
+
+    private func startAdapter() {
+        guard let adapter else { return }
+        Task { [weak self] in
+            guard await adapter.isFunctional(), let self else { return }
+            self.usesAdapter = true
+            adapter.onUpdate = { [weak self] state in self?.apply(adapterState: state) }
+            adapter.start()
+        }
+    }
+
+    private func apply(adapterState state: [String: Any]) {
+        let newTitle = state["title"] as? String ?? ""
+        guard !newTitle.isEmpty else {
+            if hasTrack { clear() }
+            return
+        }
+        sourceBundleID = state["parentApplicationBundleIdentifier"] as? String
+            ?? state["bundleIdentifier"] as? String
+        player = sourceBundleID.flatMap { id in [Player.music, .spotify].first { $0.bundleID == id } }
+        let changedTrack = newTitle != title
+        title = newTitle
+        artist = state["artist"] as? String ?? ""
+        album = state["album"] as? String ?? ""
+        duration = ((state["durationMicros"] as? NSNumber)?.doubleValue ?? 0) / 1_000_000
+
+        let elapsed = ((state["elapsedTimeMicros"] as? NSNumber)?.doubleValue ?? 0) / 1_000_000
+        let stamp = (state["timestampEpochMicros"] as? NSNumber).map {
+            Date(timeIntervalSince1970: $0.doubleValue / 1_000_000)
+        } ?? Date()
+        setPlaying(state["playing"] as? Bool ?? false, position: elapsed, at: stamp)
+
+        let artworkData = state["artworkData"] as? String ?? ""
+        if artworkData != lastArtworkData || changedTrack {
+            lastArtworkData = artworkData
+            let key = "adapter|\(title)|\(album)|\(artworkData.count)"
+            artworkKey = key
+            let image = Data(base64Encoded: artworkData).flatMap(NSImage.init(data:))
+            apply(artwork: image, key: key)
+        }
     }
 
     // MARK: - AppleScript

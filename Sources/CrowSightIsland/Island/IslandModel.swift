@@ -34,13 +34,35 @@ enum TransientActivity: Equatable {
     case charging(level: Int)
     case lowBattery(level: Int)
     case unplugged(level: Int)
+    case device(name: String, symbol: String, connected: Bool)
+    case timerDone
+    case unlocked
+    case event(title: String, minutes: Int, color: NSColor)
+
+    /// Width of each wing beside the notch while this activity shows.
+    var wing: CGFloat {
+        switch self {
+        case .device: return 118
+        case .timerDone: return 84
+        case .unlocked: return 40
+        case .event: return 104
+        default: return IslandModel.compactWing
+        }
+    }
 }
 
 enum IslandPresentation: Equatable {
     case idle
     case transient(TransientActivity)
+    case timer
     case media
     case expanded
+}
+
+enum ExpandedTab: String, CaseIterable {
+    case home
+    case timer
+    case shelf
 }
 
 @MainActor
@@ -49,15 +71,22 @@ final class IslandModel: ObservableObject {
     @Published private(set) var isExpanded = false
     @Published private(set) var isHovering = false
     @Published private(set) var transient: TransientActivity?
+    @Published var tab: ExpandedTab = .home
 
     let media = MediaController()
     let battery = BatteryMonitor()
+    let timer = TimerController()
+    let shelf = ShelfController()
+    let calendar = CalendarMonitor()
+    let bluetooth = BluetoothMonitor()
     let settings = Settings.shared
 
     /// Wing width on each side of the notch in compact mode.
-    static let compactWing: CGFloat = 72
+    nonisolated static let compactWing: CGFloat = 72
     /// Extra width on each side when idle, so the island reads as slightly longer than the notch.
     static let idleWing: CGFloat = 9
+    /// The island hangs this much below the notch so the notch's own edge never peeks out.
+    nonisolated static let closedExtraHeight: CGFloat = 2
     static let expandedSize = CGSize(width: 560, height: 196)
 
     private var transientTask: Task<Void, Never>?
@@ -69,8 +98,37 @@ final class IslandModel: ObservableObject {
         battery.onEvent = { [weak self] event in
             self?.show(event)
         }
+        bluetooth.onEvent = { [weak self] name, symbol, connected in
+            guard let self, self.settings.showBluetooth else { return }
+            self.show(.device(name: name, symbol: symbol, connected: connected), for: 3)
+        }
+        timer.onFinish = { [weak self] in
+            NSSound(named: "Glass")?.play()
+            Haptics.tap()
+            self?.show(.timerDone, for: 6)
+        }
+        calendar.onReminder = { [weak self] title, minutes, color in
+            guard let self, self.settings.showCalendar else { return }
+            Haptics.tap()
+            self.show(.event(title: title, minutes: minutes, color: color), for: 7)
+        }
+        DistributedNotificationCenter.default().addObserver(
+            forName: .init("com.apple.screenIsUnlocked"), object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated {
+                // Let the desktop appear first, then play the lock animation.
+                _ = Task { [weak self] in
+                    try? await Task.sleep(for: .milliseconds(350))
+                    self?.show(.unlocked, for: 1.6)
+                }
+            }
+        }
+        timer.onStart = { [weak self] in
+            self?.tab = .timer
+        }
         // Re-publish nested changes so the window controller can resize the hit area.
         media.objectWillChange
+            .merge(with: timer.objectWillChange, shelf.objectWillChange, calendar.objectWillChange)
             .sink { [weak self] in self?.objectWillChange.send() }
             .store(in: &cancellables)
     }
@@ -85,6 +143,7 @@ final class IslandModel: ObservableObject {
     var presentation: IslandPresentation {
         if isExpanded { return .expanded }
         if let transient { return .transient(transient) }
+        if timer.isActive { return .timer }
         if media.isVisible { return .media }
         return .idle
     }
@@ -95,18 +154,23 @@ final class IslandModel: ObservableObject {
         switch presentation {
         case .expanded:
             return CGSize(width: max(Self.expandedSize.width, g.width + 280), height: Self.expandedSize.height)
-        case .transient, .media:
-            return CGSize(width: g.width + Self.compactWing * 2, height: g.height)
+        case .transient(let activity):
+            return CGSize(width: g.width + activity.wing * 2, height: g.height + Self.closedExtraHeight)
+        case .timer, .media:
+            return CGSize(width: g.width + Self.compactWing * 2, height: g.height + Self.closedExtraHeight)
         case .idle:
             let grow: CGFloat = isHovering ? 6 : 0
-            return CGSize(width: g.width + (Self.idleWing + grow) * 2, height: g.height + grow / 2)
+            return CGSize(
+                width: g.width + (Self.idleWing + grow) * 2,
+                height: g.height + Self.closedExtraHeight + grow / 2
+            )
         }
     }
 
     var bottomRadius: CGFloat {
         switch presentation {
         case .expanded: return 34
-        case .transient, .media: return 14
+        case .transient, .timer, .media: return 14
         case .idle: return 11
         }
     }
@@ -145,6 +209,7 @@ final class IslandModel: ObservableObject {
 
     func expand() {
         guard !isExpanded else { return }
+        if timer.isActive && !media.hasTrack { tab = .timer }
         Haptics.tap()
         withAnimation(.islandOpen) { isExpanded = true }
     }
@@ -152,6 +217,13 @@ final class IslandModel: ObservableObject {
     func collapse() {
         guard isExpanded else { return }
         withAnimation(.islandClose) { isExpanded = false }
+    }
+
+    /// Files dragged over the island: open the shelf so they can be dropped there.
+    func dragEntered() {
+        collapseTask?.cancel()
+        withAnimation(.islandContent) { tab = .shelf }
+        expand()
     }
 
     func toggle() {

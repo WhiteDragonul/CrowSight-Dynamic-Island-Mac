@@ -4,18 +4,29 @@ struct ExpandedView: View {
     @ObservedObject var model: IslandModel
     @ObservedObject var media: MediaController
     @ObservedObject var battery: BatteryMonitor
+    @ObservedObject var timer: TimerController
+    @ObservedObject var shelf: ShelfController
     let namespace: Namespace.ID
 
     var body: some View {
         VStack(spacing: 0) {
             header
             Group {
-                if media.hasTrack {
-                    ExpandedMediaView(media: media, namespace: namespace)
-                } else {
-                    ClockView(battery: battery)
+                switch model.tab {
+                case .home:
+                    if media.hasTrack {
+                        ExpandedMediaView(media: media, namespace: namespace)
+                    } else {
+                        ClockView(battery: battery, calendar: model.calendar)
+                    }
+                case .timer:
+                    TimerPanel(timer: timer)
+                case .shelf:
+                    ShelfPanel(shelf: shelf)
                 }
             }
+            .id(model.tab)
+            .transition(.islandContent)
             .padding(.horizontal, 26)
             .padding(.top, 12)
             .padding(.bottom, 20)
@@ -23,13 +34,13 @@ struct ExpandedView: View {
         }
     }
 
-    /// The strip beside the notch: date on the left, battery on the right.
+    /// The strip beside the notch: tabs on the left, battery on the right.
     private var header: some View {
         HStack(spacing: 0) {
-            TimelineView(.everyMinute) { context in
-                Text(context.date, format: .dateTime.weekday(.abbreviated).day().month(.abbreviated))
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(.white.opacity(0.6))
+            HStack(spacing: 4) {
+                tabButton(.home, symbol: media.hasTrack ? "music.note" : "clock.fill")
+                tabButton(.timer, symbol: "timer", badge: timer.isActive)
+                tabButton(.shelf, symbol: "tray.full.fill", badge: !shelf.items.isEmpty)
             }
             Spacer(minLength: model.geometry.width + 16)
             if battery.hasBattery {
@@ -46,13 +57,33 @@ struct ExpandedView: View {
                 }
             }
         }
-        .padding(.horizontal, 24)
-        .frame(height: model.geometry.height)
+        .padding(.horizontal, 20)
+        .frame(height: model.geometry.height + IslandModel.closedExtraHeight)
+    }
+
+    private func tabButton(_ tab: ExpandedTab, symbol: String, badge: Bool = false) -> some View {
+        let selected = model.tab == tab
+        return Button {
+            withAnimation(.islandContent) { model.tab = tab }
+        } label: {
+            Image(systemName: symbol)
+                .font(.system(size: 11.5, weight: .semibold))
+                .foregroundStyle(selected ? .white : .white.opacity(0.45))
+                .frame(width: 30, height: 22)
+                .background(Capsule().fill(.white.opacity(selected ? 0.16 : 0)))
+                .overlay(alignment: .topTrailing) {
+                    if badge && !selected {
+                        Circle().fill(IslandColor.orange).frame(width: 5, height: 5).offset(x: -5, y: 3)
+                    }
+                }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
     }
 
     private var batteryTint: Color {
-        if battery.isCharging || battery.isOnAC { return Color(red: 0.2, green: 0.84, blue: 0.35) }
-        if battery.level <= 20 { return Color(red: 1, green: 0.27, blue: 0.23) }
+        if battery.isCharging || battery.isOnAC { return IslandColor.green }
+        if battery.level <= 20 { return IslandColor.red }
         return .white
     }
 }
@@ -176,6 +207,7 @@ struct ProgressScrubber: View {
 
 struct ClockView: View {
     @ObservedObject var battery: BatteryMonitor
+    @ObservedObject var calendar: CalendarMonitor
 
     var body: some View {
         HStack(alignment: .center) {
@@ -190,12 +222,66 @@ struct ClockView: View {
                         .foregroundStyle(.white.opacity(0.55))
                 }
             }
-            Spacer()
-            if battery.hasBattery {
+            Spacer(minLength: 16)
+            if let event = calendar.next {
+                EventCard(event: event) { calendar.open(event) }
+            } else if battery.hasBattery {
                 BatteryRing(level: battery.level, charging: battery.isCharging || battery.isOnAC)
             }
         }
         .frame(maxHeight: .infinity)
+    }
+}
+
+/// The next calendar event, with a Join button for online meetings.
+struct EventCard: View {
+    let event: CalendarMonitor.Event
+    let action: () -> Void
+
+    var body: some View {
+        TimelineView(.everyMinute) { context in
+            HStack(alignment: .top, spacing: 10) {
+                Capsule()
+                    .fill(Color(nsColor: event.color))
+                    .frame(width: 4)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(Self.when(event, now: context.date))
+                        .font(.system(size: 11.5, weight: .semibold))
+                        .foregroundStyle(Color(nsColor: event.color))
+                    Text(event.title)
+                        .font(.system(size: 14, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .lineLimit(2)
+                    Text("\(event.start.formatted(date: .omitted, time: .shortened)) – \(event.end.formatted(date: .omitted, time: .shortened))")
+                        .font(.system(size: 11.5, weight: .medium).monospacedDigit())
+                        .foregroundStyle(.white.opacity(0.5))
+                    if event.joinURL != nil {
+                        Button(action: action) {
+                            Label("Join", systemImage: "video.fill")
+                                .font(.system(size: 12, weight: .semibold))
+                                .foregroundStyle(.white)
+                                .padding(.horizontal, 12)
+                                .frame(height: 24)
+                                .background(Capsule().fill(IslandColor.green))
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.top, 3)
+                    }
+                }
+            }
+            .frame(width: 190, alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .contentShape(Rectangle())
+            .onTapGesture(perform: action)
+        }
+    }
+
+    static func when(_ event: CalendarMonitor.Event, now: Date) -> String {
+        if event.start <= now { return "NOW" }
+        let minutes = Int((event.start.timeIntervalSince(now) / 60).rounded(.up))
+        if minutes < 60 { return "IN \(minutes) MIN" }
+        if Calendar.current.isDateInToday(event.start) { return "LATER TODAY" }
+        return "TOMORROW"
     }
 }
 

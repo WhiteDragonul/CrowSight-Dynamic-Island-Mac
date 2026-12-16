@@ -30,6 +30,10 @@
     <true/>
     <key>NSAppleEventsUsageDescription</key>
     <string>CrowSight Island reads the current song and sends play, pause and skip commands to Music and Spotify.</string>
+    <key>NSBluetoothAlwaysUsageDescription</key>
+    <string>CrowSight Island shows a short animation when AirPods and other Bluetooth devices connect or disconnect.</string>
+    <key>NSCalendarsFullAccessUsageDescription</key>
+    <string>CrowSight Island shows your next event in the notch and reminds you shortly before it starts.</string>
     <key>NSHighResolutionCapable</key>
     <true/>
     <key>NSHumanReadableCopyright</key>

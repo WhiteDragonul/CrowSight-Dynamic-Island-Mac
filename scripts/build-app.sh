@@ -21,9 +21,13 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp "$BIN" "$APP/Contents/MacOS/$EXEC"
 sed -e "s/__VERSION__/$VERSION/" -e "s/__BUILD__/$BUILD/" Resources/Info.plist > "$APP/Contents/Info.plist"
 
+echo "==> Bundling system-wide Now Playing adapter"
+scripts/build-mediaremote-adapter.sh "$APP/Contents/Resources" > /dev/null
+cp ThirdParty/mediaremote-adapter/bin/mediaremote-adapter.pl "$APP/Contents/Resources/"
+
 echo "==> Generating icon"
 ICONSET="$(mktemp -d)/AppIcon.iconset"
-swift scripts/make-icon.swift "$ICONSET" > /dev/null
+swift scripts/make-icon.swift Resources/AppIcon-source.png "$ICONSET" > /dev/null
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/AppIcon.icns"
 
 echo "==> Signing (ad-hoc)"

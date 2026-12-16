@@ -10,6 +10,7 @@ let package = Package(
             path: "Sources/CrowSightIsland",
             linkerSettings: [
                 .linkedFramework("IOKit"),
+                .linkedFramework("IOBluetooth"),
                 .linkedFramework("ServiceManagement"),
             ]
         ),

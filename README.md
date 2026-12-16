@@ -12,14 +12,20 @@ no CPU when idle and does not send any data anywhere.
   displays without a notch, it draws a virtual notch at the top center.
 - **iPhone-style motion.** Spring animations, blur-and-scale content transitions, artwork that
   morphs from the compact view to the expanded view, and a light trackpad haptic on open.
-- **Now Playing** for Apple Music and Spotify. The compact view shows the artwork and a
-  waveform tinted with the artwork color. The expanded view adds title, artist, a scrubber you
-  can drag to seek, and play/pause/skip.
+- **Now Playing from any app**: Music, Spotify, YouTube in Safari or Chrome, podcasts and more.
+  The compact view shows the artwork and a waveform tinted with the artwork color. The expanded
+  view adds title, artist, a scrubber you can drag to seek, and play/pause/skip.
+- **Timer** with one-click presets, a countdown ring in the notch, and a chime when it ends.
+- **File shelf.** Drop files on the island to keep them there, then drag them out or AirDrop them.
+- **Calendar.** Your next event, a reminder 10 minutes before it starts, and a Join button for
+  Zoom, Meet, Teams, Webex and FaceTime links.
+- **Bluetooth.** A short animation when AirPods and other devices connect or disconnect.
+- **Unlock animation.** A padlock springs open when you unlock your Mac.
 - **Charging and battery.** A live activity when you plug in or unplug the charger, and
   warnings at 20%, 10% and 5%.
 - **Clock and battery ring** when nothing is playing.
-- Works on every Space and over full-screen apps. Includes a menu bar icon with settings,
-  Open at Login, and Quit.
+- Works on every Space and over full-screen apps, and opens at login. A menu bar icon has the
+  settings and Quit.
 
 ## Install
 
@@ -74,10 +80,12 @@ the DMG.
   AppleScript, and only while the player is already open.
 - `BatteryMonitor`: IOKit power source notifications.
 
-### Known limitations
+### Now Playing on macOS 15.4 and later
 
-- Now Playing supports Music and Spotify only. Since macOS 15.4, Apple blocks third-party apps
-  from the system-wide Now Playing API, so browser audio is not shown yet.
+Apple blocks third-party apps from the system-wide Now Playing API since macOS 15.4. The app
+bundles [mediaremote-adapter](https://github.com/ungive/mediaremote-adapter) (BSD 3-Clause,
+vendored in `ThirdParty/`), which reads it through the system Perl. If a future macOS breaks
+that, the island falls back to Music and Spotify only.
 
 ## Credits and inspiration
 

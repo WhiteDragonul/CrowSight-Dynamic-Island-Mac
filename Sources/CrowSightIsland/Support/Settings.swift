@@ -15,9 +15,19 @@ final class Settings: ObservableObject {
         didSet { defaults.set(hapticsEnabled, forKey: "hapticsEnabled") }
     }
 
+    @Published var showBluetooth: Bool {
+        didSet { defaults.set(showBluetooth, forKey: "showBluetooth") }
+    }
+
+    @Published var showCalendar: Bool {
+        didSet { defaults.set(showCalendar, forKey: "showCalendar") }
+    }
+
     private init() {
-        defaults.register(defaults: ["expandOnHover": true, "hapticsEnabled": true])
+        defaults.register(defaults: ["expandOnHover": true, "hapticsEnabled": true, "showBluetooth": true, "showCalendar": true])
         expandOnHover = defaults.bool(forKey: "expandOnHover")
         hapticsEnabled = defaults.bool(forKey: "hapticsEnabled")
+        showBluetooth = defaults.bool(forKey: "showBluetooth")
+        showCalendar = defaults.bool(forKey: "showCalendar")
     }
 }
