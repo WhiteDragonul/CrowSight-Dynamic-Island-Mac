@@ -181,18 +181,18 @@ final class MediaController: ObservableObject {
 
     // MARK: - System-wide Now Playing
 
+    /// Starts the system-wide stream. Music/Spotify notifications keep working until the
+    /// adapter delivers its first track, so nothing is lost if the adapter is blocked.
     private func startAdapter() {
         guard let adapter else { return }
-        Task { [weak self] in
-            guard await adapter.isFunctional(), let self else { return }
-            self.usesAdapter = true
-            adapter.onUpdate = { [weak self] state in self?.apply(adapterState: state) }
-            adapter.start()
-        }
+        adapter.onUpdate = { [weak self] state in self?.apply(adapterState: state) }
+        adapter.start()
     }
 
     private func apply(adapterState state: [String: Any]) {
         let newTitle = state["title"] as? String ?? ""
+        if !newTitle.isEmpty { usesAdapter = true }
+        guard usesAdapter else { return }
         guard !newTitle.isEmpty else {
             if hasTrack { clear() }
             return

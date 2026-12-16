@@ -17,11 +17,11 @@ struct WingLayout<Leading: View, Trailing: View>: View {
     var body: some View {
         HStack(spacing: 0) {
             leading
-                .frame(width: wing - 14, alignment: .leading)
+                .frame(width: wing * notch.scale - 14, alignment: .leading)
                 .padding(.leading, 12)
             Spacer(minLength: notch.width)
             trailing
-                .frame(width: wing - 14, alignment: .trailing)
+                .frame(width: wing * notch.scale - 14, alignment: .trailing)
                 .padding(.trailing, 12)
         }
         .frame(height: notch.height + IslandModel.closedExtraHeight)
@@ -49,7 +49,7 @@ struct CompactTimerView: View {
     let notch: NotchGeometry
 
     var body: some View {
-        TimelineView(.periodic(from: .now, by: 0.25)) { context in
+        TimelineView(.periodic(from: .now, by: 0.5)) { context in
             WingLayout(notch: notch) {
                 TimerRing(progress: timer.progress(at: context.date), lineWidth: 2.5)
                     .frame(width: 17, height: 17)

@@ -43,6 +43,18 @@ struct ExpandedView: View {
                 tabButton(.shelf, symbol: "tray.full.fill", badge: !shelf.items.isEmpty)
             }
             Spacer(minLength: model.geometry.width + 16)
+            Button {
+                model.settings.islandHidden.toggle()
+            } label: {
+                Image(systemName: model.settings.islandHidden ? "eye.fill" : "eye.slash.fill")
+                    .font(.system(size: 12, weight: .semibold))
+                    .foregroundStyle(.white.opacity(0.6))
+                    .frame(width: 26, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(IslandButtonStyle())
+            .help(model.settings.islandHidden ? "Show the island again (⌃⌥H)" : "Tuck the island behind the notch (⌃⌥H)")
+            .padding(.trailing, 6)
             if battery.hasBattery {
                 HStack(spacing: 5) {
                     Text("\(battery.level)%")

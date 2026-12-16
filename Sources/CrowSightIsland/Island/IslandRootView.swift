@@ -121,30 +121,60 @@ struct ArtworkView: View {
 }
 
 /// Animated equalizer bars, tinted with the artwork color.
-struct WaveformView: View {
+/// Driven by Core Animation, so the bars move in the render server and cost the app no CPU per frame.
+struct WaveformView: NSViewRepresentable {
     let isPlaying: Bool
     let color: Color
     var barCount = 4
     var maxHeight: CGFloat = 14
 
-    private let phases: [Double] = [0.0, 1.7, 0.9, 2.6, 1.3]
-    private let speeds: [Double] = [7.1, 9.3, 6.2, 8.4, 7.7]
+    private static let durations: [CFTimeInterval] = [0.42, 0.55, 0.37, 0.48, 0.6]
+    private static let lows: [CGFloat] = [0.3, 0.2, 0.4, 0.25, 0.35]
 
-    var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30.0, paused: !isPlaying)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            HStack(alignment: .center, spacing: 2.2) {
-                ForEach(0..<barCount, id: \.self) { i in
-                    let wave = (sin(t * speeds[i % speeds.count] + phases[i % phases.count]) + 1) / 2
-                    let wave2 = (sin(t * speeds[(i + 2) % speeds.count] * 0.6) + 1) / 2
-                    let h = isPlaying ? maxHeight * (0.25 + 0.75 * (wave * 0.7 + wave2 * 0.3)) : 3
-                    Capsule()
-                        .fill(color.gradient)
-                        .frame(width: 3, height: h)
-                }
+    func makeNSView(context: Context) -> NSView {
+        let view = NSView()
+        view.wantsLayer = true
+        for _ in 0..<barCount {
+            let bar = CALayer()
+            bar.cornerRadius = 1.5
+            bar.anchorPoint = CGPoint(x: 0.5, y: 0.5)
+            view.layer?.addSublayer(bar)
+        }
+        return view
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, nsView: NSView, context: Context) -> CGSize? {
+        CGSize(width: CGFloat(barCount) * 3 + CGFloat(barCount - 1) * 2.2, height: maxHeight)
+    }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        guard let bars = view.layer?.sublayers else { return }
+        let cg = NSColor(color).cgColor
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        for (i, bar) in bars.enumerated() {
+            bar.frame = CGRect(x: CGFloat(i) * 5.2, y: 0, width: 3, height: maxHeight)
+            bar.backgroundColor = cg
+        }
+        CATransaction.commit()
+
+        for (i, bar) in bars.enumerated() {
+            let resting = 3 / maxHeight
+            if isPlaying {
+                guard bar.animation(forKey: "wave") == nil else { continue }
+                let wave = CABasicAnimation(keyPath: "transform.scale.y")
+                wave.fromValue = Self.lows[i % Self.lows.count]
+                wave.toValue = 1
+                wave.duration = Self.durations[i % Self.durations.count]
+                wave.autoreverses = true
+                wave.repeatCount = .infinity
+                wave.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+                wave.beginTime = CACurrentMediaTime() - Double(i) * 0.13
+                bar.add(wave, forKey: "wave")
+            } else {
+                bar.removeAnimation(forKey: "wave")
+                bar.transform = CATransform3DMakeScale(1, resting, 1)
             }
-            .frame(height: maxHeight)
-            .animation(.islandContent, value: isPlaying)
         }
     }
 }

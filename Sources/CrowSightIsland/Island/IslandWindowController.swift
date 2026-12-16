@@ -113,10 +113,15 @@ final class IslandWindowController {
     }
 
     private func updatePointer(_ location: NSPoint) {
+        // Fast path: the pointer is well below the island and nothing is hovered, so there is nothing to do.
+        if let screen, location.y < screen.frame.maxY - Self.canvasSize.height, !model.isHovering, panel.ignoresMouseEvents {
+            return
+        }
         // A little slack when open, so a small overshoot of the pointer does not close it.
         let padding: CGFloat = model.isExpanded ? 14 : 4
         let inside = islandRect(padding: padding).contains(location)
-        panel.ignoresMouseEvents = !islandRect(padding: 0).contains(location)
+        let ignores = !islandRect(padding: 0).contains(location)
+        if panel.ignoresMouseEvents != ignores { panel.ignoresMouseEvents = ignores }
         if inside {
             model.pointerEntered()
         } else {

@@ -3,8 +3,9 @@
 A free, open source Dynamic Island for the MacBook notch, written in Swift and SwiftUI.
 
 The island sits on the notch, a little wider than it, and opens with spring animations like the
-iPhone's Dynamic Island. It is a native app with no Electron and no web views. It uses almost
-no CPU when idle and does not send any data anywhere.
+iPhone's Dynamic Island. It is a native app with no Electron and no web views. It uses no CPU
+when idle, even the music bars run in Core Animation, and it sends no data anywhere. Its only
+network request is a daily check of this repository's latest release.
 
 ## Features
 
@@ -24,6 +25,11 @@ no CPU when idle and does not send any data anywhere.
 - **Charging and battery.** A live activity when you plug in or unplug the charger, and
   warnings at 20%, 10% and 5%.
 - **Clock and battery ring** when nothing is playing.
+- **Fits your MacBook.** Air 13″ and 15″, Pro 14″ and 16″: the island scales with the notch.
+- **Hide button.** The eye in the expanded island, the menu bar or ⌃⌥H tucks the island behind
+  the notch, for example while you watch a video full screen. Click the notch and press the eye
+  again, or press ⌃⌥H, to bring it back.
+- **Automatic updates** from GitHub Releases: one click installs the new version and restarts.
 - Works on every Space and over full-screen apps, and opens at login. A menu bar icon has the
   settings and Quit.
 

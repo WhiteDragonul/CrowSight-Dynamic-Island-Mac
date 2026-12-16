@@ -1,18 +1,43 @@
 import AppKit
+import Carbon.HIToolbox
+import Combine
 import ServiceManagement
 
 @MainActor
 final class AppDelegate: NSObject, NSApplicationDelegate {
     private var islandController: IslandWindowController?
+    private var model: IslandModel?
     private var statusItem: NSStatusItem?
     private let settings = Settings.shared
+    private var hiddenObserver: AnyCancellable?
+    private var hotKey: EventHotKeyRef?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         let model = IslandModel()
+        self.model = model
         islandController = IslandWindowController(model: model)
+        Updater.shared.startAutomaticChecks()
         islandController?.show()
         enableOpenAtLoginOnFirstLaunch()
         setupStatusItem()
+        registerHideHotKey()
+        hiddenObserver = settings.$islandHidden.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.rebuildMenu() }
+        }
+    }
+
+    /// ⌃⌥H shows or hides the island from anywhere, including full-screen video.
+    /// A Carbon hot key needs no Accessibility permission.
+    private func registerHideHotKey() {
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { Settings.shared.islandHidden.toggle() }
+            }
+            return noErr
+        }, 1, &spec, nil, nil)
+        let id = EventHotKeyID(signature: OSType(0x4353_4949), id: 1)
+        RegisterEventHotKey(UInt32(kVK_ANSI_H), UInt32(controlKey | optionKey), id, GetApplicationEventTarget(), 0, &hotKey)
     }
 
     /// Turns on Open at Login the first time the app runs, so the island is back after a restart
@@ -42,6 +67,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func rebuildMenu() {
         let menu = NSMenu()
+        statusItem?.button?.image = NSImage(
+            systemSymbolName: settings.islandHidden ? "eye.slash" : "capsule.fill",
+            accessibilityDescription: "CrowSight Island"
+        )
+        statusItem?.button?.image?.isTemplate = true
+
+        let visibility = NSMenuItem(
+            title: settings.islandHidden ? "Show Island" : "Hide Island",
+            action: #selector(toggleHidden), keyEquivalent: "h"
+        )
+        visibility.keyEquivalentModifierMask = [.control, .option]
+        visibility.image = NSImage(systemSymbolName: settings.islandHidden ? "eye" : "eye.slash", accessibilityDescription: nil)
+        visibility.target = self
+        menu.addItem(visibility)
+        menu.addItem(.separator())
+
+        // Shows which MacBook and notch size the island adapted to.
+        if let g = model?.geometry {
+            let info = NSMenuItem(
+                title: "\(g.modelName) · notch \(Int(g.width.rounded())) × \(Int(g.height.rounded())) pt",
+                action: nil, keyEquivalent: ""
+            )
+            info.isEnabled = false
+            menu.addItem(info)
+            menu.addItem(.separator())
+        }
 
         let hover = NSMenuItem(title: "Expand on Hover", action: #selector(toggleHover), keyEquivalent: "")
         hover.state = settings.expandOnHover ? .on : .off
@@ -70,6 +121,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         menu.addItem(.separator())
 
+        let autoUpdate = NSMenuItem(title: "Update Automatically", action: #selector(toggleAutoUpdate), keyEquivalent: "")
+        autoUpdate.state = settings.autoUpdate ? .on : .off
+        autoUpdate.target = self
+        menu.addItem(autoUpdate)
+
+        let checkUpdates = NSMenuItem(title: "Check for Updates…", action: #selector(checkForUpdates), keyEquivalent: "")
+        checkUpdates.target = self
+        menu.addItem(checkUpdates)
+
         let about = NSMenuItem(title: "About CrowSight Island", action: #selector(showAbout), keyEquivalent: "")
         about.target = self
         menu.addItem(about)
@@ -78,6 +138,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(quit)
 
         statusItem?.menu = menu
+    }
+
+    @objc private func toggleHidden() {
+        settings.islandHidden.toggle()
+    }
+
+    @objc private func toggleAutoUpdate() {
+        settings.autoUpdate.toggle()
+        rebuildMenu()
+    }
+
+    @objc private func checkForUpdates() {
+        Task { await Updater.shared.check(userInitiated: true) }
     }
 
     @objc private func toggleHover() {

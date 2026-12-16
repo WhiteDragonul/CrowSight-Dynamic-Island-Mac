@@ -7,6 +7,22 @@ struct NotchGeometry: Equatable {
     var width: CGFloat
     var height: CGFloat
     var hasPhysicalNotch: Bool
+    /// Built-in display diagonal in inches, from its physical size. 0 when unknown.
+    var diagonal: CGFloat = 0
+
+    /// How much bigger this notch is than the 32 pt MacBook Air notch. The 14" and 16"
+    /// MacBook Pro have a taller notch, so the island's wings and corners grow with it.
+    var scale: CGFloat { max(1, height / 32) }
+
+    /// The detected MacBook, matched by screen diagonal and notch height.
+    var modelName: String {
+        guard hasPhysicalNotch, diagonal > 0 else { return "Mac" }
+        let isPro = height >= 35
+        let sizes: [(CGFloat, String)] = isPro
+            ? [(14.2, "MacBook Pro 14″"), (16.2, "MacBook Pro 16″")]
+            : [(13.6, "MacBook Air 13″"), (15.3, "MacBook Air 15″")]
+        return sizes.min { abs($0.0 - diagonal) < abs($1.0 - diagonal) }?.1 ?? "MacBook"
+    }
 
     static let fallback = NotchGeometry(width: 190, height: 32, hasPhysicalNotch: false)
 
@@ -22,6 +38,10 @@ struct NotchGeometry: Equatable {
            let left = screen.auxiliaryTopLeftArea?.width,
            let right = screen.auxiliaryTopRightArea?.width {
             self.init(width: screen.frame.width - left - right, height: top, hasPhysicalNotch: true)
+            if let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber {
+                let mm = CGDisplayScreenSize(CGDirectDisplayID(number.uint32Value))
+                diagonal = (mm.width * mm.width + mm.height * mm.height).squareRoot() / 25.4
+            }
         } else {
             let menuBar = screen.frame.maxY - screen.visibleFrame.maxY
             self.init(width: 190, height: max(menuBar, 24), hasPhysicalNotch: false)
@@ -131,6 +151,17 @@ final class IslandModel: ObservableObject {
             .merge(with: timer.objectWillChange, shelf.objectWillChange, calendar.objectWillChange)
             .sink { [weak self] in self?.objectWillChange.send() }
             .store(in: &cancellables)
+        settings.$islandHidden
+            .dropFirst()
+            .removeDuplicates()
+            .sink { [weak self] hidden in
+                guard let self else { return }
+                withAnimation(hidden ? .islandClose : .islandOpen) {
+                    self.objectWillChange.send()
+                    if hidden { self.isExpanded = false }
+                }
+            }
+            .store(in: &cancellables)
     }
 
     func update(geometry: NotchGeometry) {
@@ -142,6 +173,8 @@ final class IslandModel: ObservableObject {
 
     var presentation: IslandPresentation {
         if isExpanded { return .expanded }
+        // Hidden with the eye button: the island stays tucked behind the notch.
+        if settings.islandHidden { return .idle }
         if let transient { return .transient(transient) }
         if timer.isActive { return .timer }
         if media.isVisible { return .media }
@@ -155,13 +188,18 @@ final class IslandModel: ObservableObject {
         case .expanded:
             return CGSize(width: max(Self.expandedSize.width, g.width + 280), height: Self.expandedSize.height)
         case .transient(let activity):
-            return CGSize(width: g.width + activity.wing * 2, height: g.height + Self.closedExtraHeight)
+            return CGSize(width: g.width + activity.wing * g.scale * 2, height: g.height + Self.closedExtraHeight)
         case .timer, .media:
-            return CGSize(width: g.width + Self.compactWing * 2, height: g.height + Self.closedExtraHeight)
+            return CGSize(width: g.width + Self.compactWing * g.scale * 2, height: g.height + Self.closedExtraHeight)
         case .idle:
+            // Tucked behind the notch; it peeks out on hover so it is easy to find and click.
+            if settings.islandHidden {
+                let peek: CGFloat = isHovering ? 8 : 0
+                return CGSize(width: g.width + peek * 2, height: g.height + peek / 2)
+            }
             let grow: CGFloat = isHovering ? 6 : 0
             return CGSize(
-                width: g.width + (Self.idleWing + grow) * 2,
+                width: g.width + (Self.idleWing * g.scale + grow) * 2,
                 height: g.height + Self.closedExtraHeight + grow / 2
             )
         }
@@ -170,8 +208,8 @@ final class IslandModel: ObservableObject {
     var bottomRadius: CGFloat {
         switch presentation {
         case .expanded: return 34
-        case .transient, .timer, .media: return 14
-        case .idle: return 11
+        case .transient, .timer, .media: return 14 * geometry.scale
+        case .idle: return 11 * geometry.scale
         }
     }
 
@@ -185,7 +223,7 @@ final class IslandModel: ObservableObject {
         collapseTask?.cancel()
         guard !isHovering else { return }
         withAnimation(.islandHover) { isHovering = true }
-        guard !isExpanded, settings.expandOnHover else { return }
+        guard !isExpanded, settings.expandOnHover, !settings.islandHidden else { return }
         hoverTask?.cancel()
         hoverTask = Task { [weak self] in
             try? await Task.sleep(for: .milliseconds(170))
